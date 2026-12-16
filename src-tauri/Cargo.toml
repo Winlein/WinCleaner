@@ -1,0 +1,31 @@
+[package]
+name = "lolcleaner"
+version = "0.3.2"
+description = "Sweep - system cleaner"
+authors = ["you"]
+edition = "2021"
+default-run = "lolcleaner"
+
+[lib]
+name = "lolcleaner_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+winreg = "0.52"
+walkdir = "2"
+sysinfo = "0.33"
+png = "0.17"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+/*
+ * Dark palette, neutral (no neon). Fluent-dark inspired:
+ * grey surfaces, blue accent, readable secondary text.
+ */
+@theme {
+  --color-ink-950: #16181d;
+  --color-ink-900: #1a1d23;
+  --color-ink-850: #22262e;
+  --color-ink-800: #282d36;
+  --color-ink-750: #2f3540;
+  --color-ink-700: #383f4b;
+  --color-ink-600: #49515f;
+  --color-ink-500: #5d6675;
+
+  --color-mist-600: #6b7484;
+  --color-mist-500: #868f9f;
+  --color-mist-400: #9aa3b2;
+  --color-mist-300: #b8c0cc;
+  --color-mist-200: #d4d9e2;
+  --color-mist-100: #eceff4;
+
+  /* Windows 11 accent blue, tuned for dark surfaces */
+  --color-mint-500: #4c9eea;
+  --color-mint-400: #6ab3f2;
+  --color-mint-600: #3a86cc;
+
+  --color-iris-500: #9d7bea;
+  --color-iris-400: #b095f0;
+
+  --color-amber-500: #e0a13a;
+  --color-rose-500: #e5534b;
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    -webkit-font-smoothing: antialiased;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  body {
+    background: var(--color-ink-950);
+    color: var(--color-mist-300);
+    font-family: var(--font-sans);
+    overflow: hidden;
+    user-select: none;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-ink-600);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--color-ink-500);
+    background-clip: content-box;
+  }
+}
+
+/*
+ * Primary buttons carry `text-ink-950` from the earlier design; on the blue
+ * accent that must be white to stay legible.
+ */
+[class*="bg-mint-500"][class*="text-ink-950"],
+[class*="bg-mint-400"][class*="text-ink-950"],
+[class*="bg-rose-500"][class*="text-ink-950"] {
+  color: #ffffff !important;
+}
+
+@layer utilities {
+  .glass {
+    background: var(--color-ink-850);
+  }
+
+  .glow-mint {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  }
+
+  .no-drag {
+    -webkit-app-region: no-drag;
+  }
+
+  .app-drag {
+    -webkit-app-region: drag;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .card {
+    background: var(--color-ink-850);
+    border: 1px solid var(--color-ink-750);
+    border-radius: 10px;
+  }
+}
+
+::selection {
+  background: rgba(76, 158, 234, 0.32);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-rise {
+  animation: rise 0.2s ease-out both;
+}
+
+@keyframes shimmer {
+  0% {
+    background-position: -480px 0;
+  }
+  100% {
+    background-position: 480px 0;
+  }
+}
+
+.shimmer {
+  background: linear-gradient(
+    90deg,
+    #22262e 0%,
+    #2b313a 50%,
+    #22262e 100%
+  );
+  background-size: 480px 100%;
+  animation: shimmer 1.4s linear infinite;
+}

@@ -1,0 +1,619 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Power,
+  Loader2,
+  RefreshCw,
+  FolderOpen,
+  AlertTriangle,
+  CheckCircle2,
+  ShieldAlert,
+  RotateCcw,
+  CalendarClock,
+  ShieldCheck,
+  Search,
+  Play,
+  Square,
+  Cog,
+} from "lucide-react";
+import { api, type StartupEntry } from "../lib/api";
+import { cn } from "../lib/cn";
+import { Tip, InfoDot } from "./Tip";
+import { useT, useLang, tr } from "../lib/i18n";
+
+/** Source labels are resolved per language at render time. */
+const SOURCE_LABEL: Record<string, [string, string]> = {
+  "registry-run": ["Реестр · Run", "Registry · Run"],
+  "registry-runonce": ["Реестр · RunOnce", "Registry · RunOnce"],
+  "startup-folder-HKCU": ["Папка · пользователь", "Folder · user"],
+  "startup-folder-HKLM": ["Папка · система", "Folder · system"],
+  policy: ["Политика", "Policy"],
+  "scheduled-task": ["Планировщик", "Task Scheduler"],
+  "service-auto": ["Служба · авто", "Service · auto"],
+  disabled: ["Отключено", "Disabled"],
+};
+
+const SOURCE_HINT: Record<string, [string, string]> = {
+  "registry-run": [
+    "Запись в HKEY_CURRENT_USER\\...\\Run — запускается при входе в систему.",
+    "An entry in HKEY_CURRENT_USER\\...\\Run — starts when you sign in.",
+  ],
+  "registry-runonce": [
+    "Запись RunOnce — выполнится один раз и удалится сама.",
+    "A RunOnce entry — runs once and deletes itself.",
+  ],
+  "startup-folder-HKCU": [
+    "Ярлык в папке «Автозагрузка» текущего пользователя.",
+    "A shortcut in the current user's Startup folder.",
+  ],
+  "startup-folder-HKLM": [
+    "Ярлык в общей папке «Автозагрузка» — для всех пользователей.",
+    "A shortcut in the all-users Startup folder.",
+  ],
+  policy: [
+    "Запуск назначен групповой политикой. Может вернуться после перезагрузки.",
+    "Assigned by Group Policy. It may come back after a reboot.",
+  ],
+  "scheduled-task": [
+    "Задача планировщика с триггером «при входе» или «при загрузке».",
+    "A scheduled task triggered at sign-in or boot.",
+  ],
+  "service-auto": [
+    "Служба Windows с типом запуска «Автоматически». Стартует при загрузке системы.",
+    "A Windows service set to start automatically. It launches at boot.",
+  ],
+  disabled: [
+    "Отключено этим приложением — можно вернуть одной кнопкой.",
+    "Disabled by this app — one click brings it back.",
+  ],
+};
+
+const SOURCE_ICON: Record<string, typeof Power> = {
+  "scheduled-task": CalendarClock,
+  "service-auto": Cog,
+};
+
+const RISK_LABEL: Record<string, { text: [string, string]; color: string }> = {
+  safe: {
+    text: ["можно отключить", "safe to disable"],
+    color: "text-mint-400 bg-mint-500/10",
+  },
+  caution: {
+    text: ["не рекомендуется", "not recommended"],
+    color: "text-amber-500 bg-amber-500/10",
+  },
+  system: {
+    text: ["системный", "system"],
+    color: "text-rose-400 bg-rose-500/10",
+  },
+};
+
+type Filter = "all" | "on" | "off" | "missing";
+
+/** Icon of the executable behind a startup entry. */
+function EntryIcon({ entry }: { entry: StartupEntry }) {
+  const [uri, setUri] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!entry.icon_hint) return;
+    let alive = true;
+    // .lnk is resolved by the shell, exe by its first icon resource
+    const target = entry.icon_hint;
+    api
+      .iconFor(target)
+      .then((u) => {
+        if (alive) setUri(u);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [entry.icon_hint]);
+
+  const Fallback = SOURCE_ICON[entry.source] ?? Power;
+
+  if (uri) {
+    return (
+      <img
+        src={uri}
+        alt=""
+        className="h-6 w-6 object-contain"
+        draggable={false}
+      />
+    );
+  }
+  return (
+    <Fallback
+      size={14}
+      className={cn(
+        !entry.enabled
+          ? "text-mist-500"
+          : entry.file_exists
+          ? "text-mint-400"
+          : "text-rose-400"
+      )}
+    />
+  );
+}
+
+export default function StartupView() {
+  const tt = useT();
+  const [lang] = useLang();
+  const [entries, setEntries] = useState<StartupEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(
+    null
+  );
+  const [confirm, setConfirm] = useState<StartupEntry | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  /* System services and OS tasks make up most of the list (64 of 94 on a
+     typical machine), so hiding them is opt-in but prominent. */
+  const [hideSystem, setHideSystem] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      setEntries(await api.startup());
+    } catch (e) {
+      setMessage({ text: String(e), ok: false });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const firstLang = useRef(lang);
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  // `advice` is generated by Rust in the language of the scan, so the list has
+  // to be re-read when the language changes. The user's filters are kept.
+  useEffect(() => {
+    if (firstLang.current === lang) return;
+    firstLang.current = lang;
+    load();
+  }, [lang]);
+
+  async function disable(entry: StartupEntry) {
+    setBusy(entry.id);
+    try {
+      await api.disableStartup(entry.id);
+      setMessage({
+        text: tt(`«${entry.name}» отключено`, `“${entry.name}” disabled`),
+        ok: true,
+      });
+      await load();
+    } catch (e) {
+      setMessage({ text: String(e), ok: false });
+    } finally {
+      setBusy(null);
+      setConfirm(null);
+    }
+  }
+
+  async function restore(entry: StartupEntry) {
+    setBusy(entry.id);
+    try {
+      await api.restoreStartup(entry.id);
+      setMessage({
+        text: tt(`«${entry.name}» снова включено`, `“${entry.name}” enabled again`),
+        ok: true,
+      });
+      await load();
+    } catch (e) {
+      setMessage({ text: String(e), ok: false });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const stats = useMemo(() => {
+    const active = entries.filter((e) => e.enabled).length;
+    const off = entries.filter((e) => !e.enabled).length;
+    const tasks = entries.filter((e) => e.source === "scheduled-task").length;
+    const missing = entries.filter((e) => e.enabled && !e.file_exists).length;
+    return { active, off, tasks, missing };
+  }, [entries]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return entries.filter((e) => {
+      // "system" covers both Windows services and OS scheduled tasks
+      if (hideSystem && e.risk === "system") return false;
+      if (filter === "on" && !e.enabled) return false;
+      if (filter === "off" && e.enabled) return false;
+      if (filter === "missing" && !(e.enabled && !e.file_exists)) return false;
+      if (q) {
+        return (
+          e.name.toLowerCase().includes(q) ||
+          e.command.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [entries, filter, query, hideSystem]);
+
+  const systemCount = useMemo(
+    () => entries.filter((e) => e.risk === "system").length,
+    [entries]
+  );
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between pb-2.5">
+        <div>
+          <h2 className="flex items-center gap-1.5 text-[14px] font-semibold text-mist-100">
+            {tt("Автозагрузка", "Startup")}
+            <InfoDot
+              text={tt(
+                "Собрано из реестра Run/RunOnce, политик, папок «Автозагрузка» и задач планировщика. Отключение обратимое: запись паркуется в HKCU\\Software\\WinCleaner.",
+                "Collected from the Run/RunOnce registry keys, policies, Startup folders and Task Scheduler. Disabling is reversible: the entry is parked under HKCU\\Software\\WinCleaner."
+              )}
+            />
+          </h2>
+          <p className="text-[10.5px] text-mist-400">
+            {stats.active} {tt("включено", "enabled")}
+            {stats.off > 0 && (
+              <span className="text-mist-500">
+                {" "}
+                · {stats.off} {tt("отключено", "disabled")}
+              </span>
+            )}
+            {stats.tasks > 0 && (
+              <span className="text-mist-500">
+                {" "}
+                · {stats.tasks} {tt("задач планировщика", "scheduled tasks")}
+              </span>
+            )}
+            {stats.missing > 0 && (
+              <span className="text-amber-500">
+                {" "}
+                · {stats.missing} {tt("с битым файлом", "with a missing file")}
+              </span>
+            )}
+          </p>
+        </div>
+        <button
+          onClick={load}
+          disabled={loading}
+          className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-ink-800/70 px-3 py-1.5 text-[11.5px] font-medium text-mist-300 transition hover:border-white/15 hover:text-mist-100 disabled:opacity-50"
+        >
+          {loading ? (
+            <Loader2 size={13} className="animate-spin" />
+          ) : (
+            <RefreshCw size={13} />
+          )}
+          {tt("Обновить", "Refresh")}
+        </button>
+      </div>
+
+      {/* search + filters */}
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center rounded-lg border border-white/[0.07] bg-ink-850/70 p-0.5">
+          <Chip
+            active={filter === "all"}
+            onClick={() => setFilter("all")}
+            label={tt("Все", "All")}
+          />
+          <Chip
+            active={filter === "on"}
+            onClick={() => setFilter("on")}
+            label={tt("Включённые", "Enabled")}
+            icon={<Play size={9} />}
+          />
+          <Chip
+            active={filter === "off"}
+            onClick={() => setFilter("off")}
+            label={tt("Отключённые", "Disabled")}
+            icon={<Square size={9} />}
+          />
+          <Chip
+            active={filter === "missing"}
+            onClick={() => setFilter("missing")}
+            label={tt("Битые", "Broken")}
+            icon={<AlertTriangle size={9} />}
+          />
+        </div>
+        <Tip
+          label={tt(
+            "Скрыть службы Windows и системные задачи планировщика — их большинство в списке",
+            "Hide Windows services and OS scheduled tasks — they make up most of the list"
+          )}
+          side="top"
+        >
+          <button
+            onClick={() => setHideSystem((v) => !v)}
+            className={cn(
+              "flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] font-medium transition",
+              hideSystem
+                ? "border-mint-500/30 bg-mint-500/[0.08] text-mint-400"
+                : "border-white/[0.08] bg-ink-800/70 text-mist-500 hover:text-mist-300"
+            )}
+          >
+            <span
+              className={cn(
+                "flex h-3 w-3 items-center justify-center rounded-[3px] border transition",
+                hideSystem
+                  ? "border-mint-500 bg-mint-500 text-ink-950"
+                  : "border-white/25"
+              )}
+            >
+              {hideSystem && <CheckCircle2 size={8} strokeWidth={3} />}
+            </span>
+            {tt("Не показывать системные", "Hide system entries")}
+            {systemCount > 0 && (
+              <span className="tabular rounded bg-ink-800 px-1 text-[9px] text-mist-500">
+                {systemCount}
+              </span>
+            )}
+          </button>
+        </Tip>
+        <div className="relative min-w-0 flex-1">
+          <Search
+            size={12}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-mist-500"
+          />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={tt(
+              "Поиск по названию или команде…",
+              "Search by name or command…"
+            )}
+            className="w-full rounded-lg border border-white/[0.07] bg-ink-850/70 py-[6px] pl-8 pr-2.5 text-[11px] text-mist-200 outline-none placeholder:text-mist-500 focus:border-mint-500/40"
+          />
+        </div>
+      </div>
+
+      {message && (
+        <div
+          className={cn(
+            "mb-2 flex items-start gap-2 rounded-lg border px-3 py-1.5 text-[11px]",
+            message.ok
+              ? "border-mint-500/20 bg-mint-500/[0.07] text-mint-400"
+              : "border-rose-500/20 bg-rose-500/[0.07] text-rose-400"
+          )}
+        >
+          {message.ok ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
+          <span className="break-all">{message.text}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="flex flex-1 items-center justify-center">
+          <Loader2 size={22} className="animate-spin text-mint-400" />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
+          {visible.map((e) => {
+            return (
+              <div
+                key={e.id}
+                className={cn(
+                  "group flex items-center gap-3 rounded-lg border px-3 py-2 transition",
+                  e.enabled
+                    ? "border-white/[0.05] bg-ink-850/40"
+                    : "border-white/[0.03] bg-ink-900/40 opacity-65"
+                )}
+              >
+                <div
+                  className={cn(
+                    "flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md border",
+                    !e.enabled
+                      ? "border-white/[0.05] bg-ink-800"
+                      : e.file_exists
+                      ? "border-mint-500/20 bg-mint-500/[0.08]"
+                      : "border-rose-500/20 bg-rose-500/[0.08]"
+                  )}
+                >
+                  <EntryIcon entry={e} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "truncate text-[12.5px] font-medium",
+                        e.enabled
+                          ? "text-mist-100"
+                          : "text-mist-400 line-through"
+                      )}
+                    >
+                      {e.name}
+                    </span>
+                    {e.enabled && !e.file_exists && (
+                      <Tip
+                        label={tt(
+                          "Указанный файл не существует. Такую запись безопасно отключить — она всё равно ничего не запускает.",
+                          "The target file does not exist. It is safe to disable this entry — it cannot start anything anyway."
+                        )}
+                      >
+                        <span className="flex shrink-0 items-center gap-1 rounded bg-rose-500/10 px-1.5 py-0.5 text-[9.5px] text-rose-400">
+                          <AlertTriangle size={9} /> {tt("файл не найден", "file missing")}
+                        </span>
+                      </Tip>
+                    )}
+                    {RISK_LABEL[e.risk] && (
+                      <Tip label={e.advice}>
+                        <span
+                          className={cn(
+                            "shrink-0 cursor-help rounded px-1.5 py-0.5 text-[9px] font-medium",
+                            RISK_LABEL[e.risk].color
+                          )}
+                        >
+                          {tr(RISK_LABEL[e.risk].text[0], RISK_LABEL[e.risk].text[1])}
+                        </span>
+                      </Tip>
+                    )}
+                  </div>
+                  <div className="truncate text-[10.5px] text-mist-500" title={e.command}>
+                    {e.command}
+                  </div>
+                  <div className="mt-[2px] truncate text-[9.5px] text-mist-500/80">
+                    {e.advice}
+                  </div>
+                </div>
+                <Tip
+                  label={
+                    SOURCE_HINT[e.source]
+                      ? tr(SOURCE_HINT[e.source][0], SOURCE_HINT[e.source][1])
+                      : e.location
+                  }
+                  side="top"
+                >
+                  <span className="shrink-0 rounded-md bg-ink-800 px-1.5 py-0.5 text-[9.5px] text-mist-500">
+                    {SOURCE_LABEL[e.source]
+                      ? tr(SOURCE_LABEL[e.source][0], SOURCE_LABEL[e.source][1])
+                      : e.source}
+                  </span>
+                </Tip>
+                <div className="flex shrink-0 gap-1.5">
+                  {e.command && (
+                    <Tip label={tt("Открыть папку программы", "Open the program folder")} side="top">
+                      <button
+                        onClick={() => api.openFolder(e.location || e.command)}
+                        className="rounded-md border border-white/[0.08] p-1.5 text-mist-400 transition hover:text-mist-100"
+                      >
+                        <FolderOpen size={12} />
+                      </button>
+                    </Tip>
+                  )}
+                  {!e.enabled ? (
+                    <button
+                      onClick={() => restore(e)}
+                      disabled={busy === e.id}
+                      className="flex items-center gap-1.5 rounded-md border border-mint-500/20 px-2 py-1 text-[10.5px] font-medium text-mint-400 transition hover:bg-mint-500/10"
+                    >
+                      {busy === e.id ? (
+                        <Loader2 size={11} className="animate-spin" />
+                      ) : (
+                        <RotateCcw size={11} />
+                      )}
+                      {tt("Включить", "Enable")}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => setConfirm(e)}
+                      disabled={busy === e.id}
+                      className="flex items-center gap-1.5 rounded-md border border-rose-500/20 px-2 py-1 text-[10.5px] font-medium text-rose-400 transition hover:bg-rose-500/10"
+                    >
+                      {busy === e.id ? (
+                        <Loader2 size={11} className="animate-spin" />
+                      ) : (
+                        <Power size={11} />
+                      )}
+                      {tt("Отключить", "Disable")}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {visible.length === 0 && (
+            <div className="py-16 text-center text-[12.5px] text-mist-500">
+              {entries.length === 0
+                ? tt("Автозагрузка пуста", "Nothing starts with Windows")
+                : tt("Ничего не подходит под фильтр", "Nothing matches the filter")}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="mt-2 flex items-center gap-2 rounded-lg border border-white/[0.05] bg-ink-900/60 px-3 py-1.5 text-[10.5px] text-mist-500">
+        <ShieldCheck size={11} />
+        {tt(
+          "Записи реестра и задачи планировщика отключаются обратимо — их можно вернуть кнопкой «Включить». Файлы из папки «Автозагрузка» перемещаются в карантин.",
+          "Registry entries and scheduled tasks are disabled reversibly — bring them back with “Enable”. Startup folder files are moved to a quarantine folder."
+        )}
+      </div>
+
+      {confirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-[2px]">
+          <div className="animate-rise w-[430px] rounded-xl border border-white/10 bg-ink-850 p-4 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.75)]">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-mist-100">
+              {confirm.source === "scheduled-task" ? (
+                <CalendarClock size={15} className="text-amber-500" />
+              ) : (
+                <ShieldAlert size={15} className="text-amber-500" />
+              )}
+              {tt("Отключить автозапуск?", "Disable this startup entry?")}
+            </div>
+            <p className="mt-2 text-[11.5px] leading-relaxed text-mist-400">
+              {tt(
+                `«${confirm.name}» больше не будет запускаться при старте Windows.`,
+                `“${confirm.name}” will no longer start with Windows.`
+              )}
+              {confirm.restorable ? (
+                <>
+                  {" "}
+                  {tt(
+                    "Запись сохранится в карантине — её можно вернуть.",
+                    "The entry is kept in quarantine and can be restored."
+                  )}
+                </>
+              ) : (
+                <>
+                  {" "}
+                  {tt(
+                    "Файл ярлыка будет перемещён из папки «Автозагрузка».",
+                    "The shortcut file is moved out of the Startup folder."
+                  )}
+                </>
+              )}
+            </p>
+            {confirm.source === "scheduled-task" && (
+              <p className="mt-2 rounded-lg bg-ink-800/60 px-2.5 py-1.5 text-[10.5px] text-mist-500">
+                {tt(
+                  "Для задач планировщика могут потребоваться права администратора.",
+                  "Scheduled tasks may require administrator rights."
+                )}
+              </p>
+            )}
+            <div className="mt-3 flex justify-end gap-2">
+              <button
+                onClick={() => setConfirm(null)}
+                className="rounded-md border border-white/[0.08] px-3 py-1.5 text-[11.5px] text-mist-400 transition hover:text-mist-100"
+              >
+                {tt("Отмена", "Cancel")}
+              </button>
+              <button
+                onClick={() => disable(confirm)}
+                className="rounded-md bg-rose-500/90 px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-rose-500"
+              >
+                {tt("Отключить", "Disable")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Chip({
+  active,
+  onClick,
+  label,
+  icon,
+}: {
+  active: boolean;
+  onClick: () => void;
+  label: string;
+  icon?: React.ReactNode;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "flex items-center gap-1 rounded-md px-2 py-[3px] text-[10.5px] font-medium transition",
+        active
+          ? "bg-ink-750 text-mist-100"
+          : "text-mist-500 hover:text-mist-300"
+      )}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
