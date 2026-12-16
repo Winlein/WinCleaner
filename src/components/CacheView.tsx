@@ -213,7 +213,9 @@ export default function CacheView({
     let admin = 0;
     let risky = 0;
     let locked = 0;
-    for (const g of groups) {
+    // Count the same set that `clean()` will submit: with a filter active the
+    // header must not promise to free more than the action actually touches.
+    for (const g of visibleGroups) {
       for (const it of g.items) {
         if (selected.has(it.id)) {
           total += it.size;
@@ -224,14 +226,14 @@ export default function CacheView({
         }
       }
     }
-    const skipped = groups.reduce(
+    const skipped = visibleGroups.reduce(
       (acc, g) =>
         acc +
         g.items.filter((it) => !selected.has(it.id)).reduce((a, b) => a + b.size, 0),
       0
     );
     return { total, count, admin, risky, locked, skipped };
-  }, [groups, selected]);
+  }, [visibleGroups, selected]);
 
   function toggleItem(id: string) {
     setSelected((prev) => {
@@ -256,11 +258,17 @@ export default function CacheView({
     setCleaning(true);
     setResult(null);
     try {
+      // Only what the user can actually see: a disk or search filter must not
+      // let a tick on D: ride along while C: is on screen.
       const paths: string[] = [];
-      for (const g of groups) {
+      for (const g of visibleGroups) {
         for (const it of g.items) {
           if (selected.has(it.id)) paths.push(it.path);
         }
+      }
+      if (paths.length === 0) {
+        setCleaning(false);
+        return;
       }
       const res = await api.deleteJunk(paths, !toBin);
       const parts = [
@@ -286,6 +294,16 @@ export default function CacheView({
           t(
             `${res.refused} пропущено защитой — системные пути и папки программ не удаляются`,
             `${res.refused} blocked by safety checks — system paths and program folders are never deleted`
+          )
+        );
+      }
+      if (res.no_bin > 0) {
+        // A separate line: the cure is different from a blocked path — either
+        // turn off the recycle-bin option or clean that disk another way.
+        parts.push(
+          t(
+            `${res.no_bin} не удалено: на этом диске нет корзины, а вы выбрали «В корзину». Снимите галочку или выберите другой диск`,
+            `${res.no_bin} not deleted: this drive has no Recycle Bin but you chose "to Recycle Bin". Untick it or pick another disk`
           )
         );
       }

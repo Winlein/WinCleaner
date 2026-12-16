@@ -23,6 +23,19 @@ pub enum JournalEntry {
         old: String,
         time: String,
     },
+    /// A power setting (AC value) was changed. These live outside the normal
+    /// registry tree and are written through `powercfg`, so they need their own
+    /// entry — without it USB/PCIe/HDD power tweaks were impossible to undo.
+    Power {
+        tweak: String,
+        /// Power setting subgroup GUID
+        sub: String,
+        /// Individual setting GUID
+        setting: String,
+        /// None = the setting had no value before (Windows default applies)
+        old: Option<u32>,
+        time: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -737,7 +750,10 @@ fn read_power_value(sub: &str, setting: &str) -> Option<u32> {
     last_hex
 }
 
-fn set_power_value(sub: &str, setting: &str, value: u32) -> Result<(), String> {
+fn set_power_value(sub: &str, setting: &str, value: u32, tweak: &str) -> Result<(), String> {
+    // Read first: the rollback path needs the value that was there before.
+    let old = read_power_value(sub, setting);
+
     let out = std::process::Command::new("powercfg")
         .args([
             "/setacvalueindex",
@@ -754,6 +770,15 @@ fn set_power_value(sub: &str, setting: &str, value: u32) -> Result<(), String> {
     let _ = std::process::Command::new("powercfg")
         .args(["/setactive", "SCHEME_CURRENT"])
         .output();
+
+    // Without this entry the USB/PCIe/HDD power tweaks could not be undone.
+    append_journal(JournalEntry::Power {
+        tweak: tweak.to_string(),
+        sub: sub.to_string(),
+        setting: setting.to_string(),
+        old,
+        time: now_string(),
+    })?;
     Ok(())
 }
 
@@ -782,16 +807,19 @@ pub fn apply(id: &str) -> Result<(), String> {
             "501a4d13-42af-4429-9fd1-a8218c268e20",
             "ee12f906-d277-404b-b6da-e5fa1a576df5",
             0,
+            "power-pcie-aspm",
         ),
         "power-usb-suspend" => set_power_value(
             "2a737441-1930-4402-8d77-b2bebba308a3",
             "48e6b7a6-50f5-4782-a5d4-53bb8f07e226",
             0,
+            "power-usb-suspend",
         ),
         "power-hdd-sleep" => set_power_value(
             "0012ee47-9041-4b5d-9b77-535fba8b1442",
             "6738e2c4-e8a5-4a42-b16a-e040e769756e",
             0,
+            "power-hdd-sleep",
         ),
         "power-unlock-settings" => {
             let n = unlock_power_settings()?;
@@ -894,6 +922,7 @@ fn entry_tweak(e: &JournalEntry) -> &str {
     match e {
         JournalEntry::Reg { tweak, .. } => tweak,
         JournalEntry::Scheme { tweak, .. } => tweak,
+        JournalEntry::Power { tweak, .. } => tweak,
     }
 }
 
@@ -901,6 +930,7 @@ fn entry_time(e: &JournalEntry) -> &str {
     match e {
         JournalEntry::Reg { time, .. } => time,
         JournalEntry::Scheme { time, .. } => time,
+        JournalEntry::Power { time, .. } => time,
     }
 }
 
@@ -953,7 +983,41 @@ fn apply_reverse(entry: &JournalEntry) -> bool {
                     .unwrap_or(false)
             }
         }
+        JournalEntry::Power {
+            sub, setting, old, ..
+        } => match old {
+            Some(v) => set_power_value_quiet(sub, setting, *v),
+            // No recorded value means the prior state could not be read, so
+            // restoring it would be a guess. Report the failure instead of
+            // writing an arbitrary number and calling it "reverted".
+            None => false,
+        },
     }
+}
+
+/// Writes a power value without adding a journal entry.
+///
+/// Reverting must not record new changes: otherwise a rollback would grow the
+/// journal it is working through, and a second rollback would re-apply what the
+/// first one undid.
+fn set_power_value_quiet(sub: &str, setting: &str, value: u32) -> bool {
+    let ok = std::process::Command::new("powercfg")
+        .args([
+            "/setacvalueindex",
+            "SCHEME_CURRENT",
+            sub,
+            setting,
+            &value.to_string(),
+        ])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if ok {
+        let _ = std::process::Command::new("powercfg")
+            .args(["/setactive", "SCHEME_CURRENT"])
+            .output();
+    }
+    ok
 }
 
 fn archive_journal_entries(entries: &[JournalEntry], suffix: &str) {

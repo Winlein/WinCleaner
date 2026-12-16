@@ -29,6 +29,7 @@ export interface CleanResult {
   failed: string[];
   requeued: number;
   refused: number;
+  no_bin: number;
 }
 
 /** Result of checking the update manifest. */

@@ -41,6 +41,10 @@ pub struct CleanResult {
     /// Paths refused by the safety checks (protection, `..`, NUL) — different
     /// from "locked by a program", and the UI needs to say so.
     pub refused: usize,
+    /// Paths skipped because the volume has no Recycle Bin while the user asked
+    /// for a reversible delete. Separate from `refused`: the fix is different
+    /// (untick "to Recycle Bin" or pick another disk), so the message differs.
+    pub no_bin: usize,
 }
 
 fn env(key: &str) -> Option<String> {
@@ -935,6 +939,7 @@ pub fn delete(paths: Vec<String>, permanent: bool) -> CleanResult {
     let mut removed = 0usize;
     let mut requeued = 0usize;
     let mut refused = 0usize;
+    let mut no_bin = 0usize;
     let mut failed = Vec::new();
 
     for p in paths {
@@ -974,7 +979,16 @@ pub fn delete(paths: Vec<String>, permanent: bool) -> CleanResult {
         let size = path_size(&path);
         let mut ok = false;
 
-        if !permanent && has_recycle_bin(&path) {
+        if !permanent {
+            // The user asked for a reversible delete, so a volume without a
+            // Recycle Bin (FAT32, exFAT, some removable media) must be refused
+            // rather than silently emptied for good.
+            if !has_recycle_bin(&path) {
+                no_bin += 1;
+                failed.push(p.clone());
+                log_action(&p, size, "no-bin", false);
+                continue;
+            }
             // Recycle Bin keeps the deletion reversible
             ok = to_recycle_bin(&path) && !path.exists();
             if !ok {
@@ -1016,6 +1030,7 @@ pub fn delete(paths: Vec<String>, permanent: bool) -> CleanResult {
         failed,
         requeued,
         refused,
+        no_bin,
     }
 }
 
