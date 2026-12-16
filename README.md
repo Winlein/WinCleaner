@@ -35,7 +35,7 @@ the source is here so you can read it or build it yourself.
 | **Optimization** | 15 tweaks (power, graphics, MMCSS, network, Windows 11). Every change is journaled and can be reverted, all at once or one tweak at a time. |
 | **Programs** | List from the Uninstall registry with real icons, filters by disk and install age, sorting by name/size/date. Leftovers are searched after removal. |
 | **Startup** | Run/RunOnce keys, policies, Startup folders, scheduled tasks and auto-start services. Risk badges and a "hide system entries" toggle. |
-| **Install** | Bundled tools (Autoruns, DDU, NVIDIA Inspector, Afterburner) + a winget catalogue of 45 programs + GPU drivers matching your hardware. |
+| **Install** | Links to official vendor pages for the essentials (browser, Discord, GPU driver) and utilities (Autoruns, Process Explorer, DDU, Afterburner, NVIDIA Inspector) + a winget catalogue of 45 programs + GPU drivers matching your hardware. |
 | **Disk map** | Every volume, folder tree with sizes, drill-down navigation. |
 | **Settings** | Exception list: paths that must never be deleted. Validated input, stale-path marking, opens the file in Notepad. Plus update checking. |
 
@@ -87,21 +87,23 @@ src-tauri/
   src/report.rs       plain-text state report
   src/icons.rs        icon extraction from exe via GDI
   src/catalog.rs      winget catalogue and GPU drivers
-  src/setup.rs        bundled utilities
+  src/setup.rs        official download links per tool
   src/lang.rs         localisation of backend strings
-  resources/tools/    portable utilities (not in this repository)
 ```
 
-## About the bundled utilities
+## What is inside the installer
 
-`src-tauri/resources/tools/` is deliberately absent from this repository. It
-holds installers of third-party programs (MSI Afterburner, DDU, 7-Zip,
-Autoruns, NVIDIA Profile Inspector), and some of their licences forbid
-redistribution. The official build contains them; the source tree does not.
+Only this application: `lolcleaner.exe`, the WebView2 loader, and the bundled
+icon set. Around 6 MB.
 
-The project builds and runs without that folder — the Install tab simply won't
-show the bundled tools. Drop your own files into
-`src-tauri/resources/tools/` if you want a full build.
+Earlier versions also shipped third-party installers (7-Zip, DDU, Afterburner,
+Autoruns, NVIDIA Inspector). That was removed in 0.4.0 for two reasons: their
+licences do not always permit redistribution, and two of the files had no
+digital signature, so an antivirus had a fair reason to distrust the whole
+package. The Install tab now opens each vendor's own download page instead.
+
+Nothing is downloaded or executed by the app itself. Every action in the
+Install tab is an ordinary click that opens a browser.
 
 ## Updates
 

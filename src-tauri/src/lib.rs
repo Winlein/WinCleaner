@@ -393,13 +393,8 @@ fn setup_steps() -> Vec<setup::GuideStep> {
 }
 
 #[tauri::command]
-fn run_setup_step(app: tauri::AppHandle, id: String) -> Result<(), String> {
-    setup::run(&app, &id)
-}
-
-#[tauri::command]
-fn open_tools_folder(app: tauri::AppHandle) -> Result<(), String> {
-    setup::open_tools_folder(&app)
+fn run_setup_step(id: String) -> Result<(), String> {
+    setup::run(&id)
 }
 
 #[tauri::command]
@@ -537,7 +532,6 @@ pub fn run() {
             set_language,
             setup_steps,
             run_setup_step,
-            open_tools_folder,
             live_stats,
             path_sizes,
             list_drives,

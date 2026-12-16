@@ -236,7 +236,6 @@ export const api = {
   pathSizes: (paths: string[]) => invoke<number[]>("path_sizes", { paths }),
   setupSteps: () => invoke<GuideStep[]>("setup_steps"),
   runSetupStep: (id: string) => invoke<void>("run_setup_step", { id }),
-  openToolsFolder: () => invoke<void>("open_tools_folder"),
   drives: () => invoke<DriveInfo[]>("list_drives"),
   diskTree: (root: string, maxChildren = 40) =>
     invoke<DiskNode | null>("scan_disk_tree", { root, maxChildren }),

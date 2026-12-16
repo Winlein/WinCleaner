@@ -276,7 +276,7 @@ export default function App() {
             WinCleaner
           </span>
           <span className="rounded border border-white/[0.08] px-1.5 py-[1px] text-[10px] font-medium text-mist-500">
-            0.3.3
+            0.4.0
           </span>
         </div>
 
@@ -616,7 +616,7 @@ export default function App() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                   <h3 className="text-[15px] font-semibold text-mist-100">WinCleaner</h3>
-                  <span className="text-[11px] text-mist-500">v0.3.3</span>
+                  <span className="text-[11px] text-mist-500">v0.4.0</span>
                 </div>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-mist-400">
                   {t(

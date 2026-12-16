@@ -13,7 +13,6 @@ import {
   ChevronRight,
   Wrench,
   Link2,
-  FolderOpen,
   ShieldAlert,
   Play,
 } from "lucide-react";
@@ -200,8 +199,8 @@ export default function CatalogView() {
             {tt("Установка программ и драйверов", "Install apps and drivers")}
             <InfoDot
               text={tt(
-                "Сверху — обязательный набор (браузер, дискорд, драйвер видеокарты). Он работает без интернета, утилиты уже внутри программы. Ниже — каталог winget на 45 программ.",
-                "The top section is the essentials set (browser, Discord, GPU driver). It works offline — the utilities ship inside the app. Below is the winget catalogue of 45 programs."
+                "Сверху — обязательный набор (браузер, дискорд, драйвер видеокарты) со ссылками на официальные сайты. Ниже — каталог winget на 45 программ.",
+                "The top section is the essentials set (browser, Discord, GPU driver) with links to official sites. Below is the winget catalogue of 45 programs."
               )}
             />
           </h2>
@@ -230,21 +229,6 @@ export default function CatalogView() {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Tip
-            label={tt(
-              "Открыть папку с утилитами, встроенными в программу",
-              "Open the folder with the tools bundled with this app"
-            )}
-            side="bottom"
-          >
-            <button
-              onClick={() => api.openToolsFolder()}
-              className="flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-ink-800/70 px-2.5 py-1.5 text-[11px] font-medium text-mist-300 transition hover:border-white/15 hover:text-mist-100"
-            >
-              <FolderOpen size={12} />
-              {tt("Утилиты", "Tools")}
-            </button>
-          </Tip>
           <button
             onClick={() => {
               polls.current = 0;
@@ -566,8 +550,8 @@ export default function CatalogView() {
       <div className="mt-2 flex shrink-0 items-center gap-2 rounded-lg border border-white/[0.05] bg-ink-900/60 px-3 py-1.5 text-[10.5px] text-mist-500">
         <Info size={11} />
         {tt(
-          "Утилиты (Autoruns, DDU, NVIDIA Inspector, Afterburner) уже внутри — интернет не нужен. Программы из каталога ставятся через winget.",
-          "The tools (Autoruns, DDU, NVIDIA Inspector, Afterburner) are bundled — no internet needed. Catalogue apps are installed via winget."
+          "Все ссылки ведут на официальные сайты производителей — программа ничего не скачивает сама и не запускает утилиты изнутри. Программы из каталога ставятся через winget.",
+          "Every link opens the vendor's own site — the app downloads nothing by itself and launches no bundled tools. Catalogue apps are installed via winget."
         )}
       </div>
     </div>
