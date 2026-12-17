@@ -45,6 +45,10 @@ pub struct CleanResult {
     /// for a reversible delete. Separate from `refused`: the fix is different
     /// (untick "to Recycle Bin" or pick another disk), so the message differs.
     pub no_bin: usize,
+    /// Folders where some files were removed and some stayed because a running
+    /// program holds them. Without this the UI said "removed" while the folder
+    /// was still there after the rescan, which looked like nothing happened.
+    pub partial: usize,
 }
 
 fn env(key: &str) -> Option<String> {
@@ -940,6 +944,7 @@ pub fn delete(paths: Vec<String>, permanent: bool) -> CleanResult {
     let mut requeued = 0usize;
     let mut refused = 0usize;
     let mut no_bin = 0usize;
+    let mut partial = 0usize;
     let mut failed = Vec::new();
 
     for p in paths {
@@ -1003,9 +1008,22 @@ pub fn delete(paths: Vec<String>, permanent: bool) -> CleanResult {
 
         if !ok {
             let before = path_size(&path);
-            crate::sizes::remove_path(&path);
+            let freed_now = crate::sizes::remove_path(&path);
             let after = if path.exists() { path_size(&path) } else { 0 };
-            ok = after == 0 || after < before;
+
+            if !path.exists() || after == 0 {
+                ok = true;
+            } else if after < before || freed_now > 0 {
+                // Partly deleted: locked files are still inside. Reporting this
+                // as "removed" was why the list looked unchanged after a clean —
+                // the folder reappeared after the rescan with nearly the same
+                // size. Count what was actually freed, keep the rest visible.
+                freed += size.saturating_sub(after);
+                partial += 1;
+                log_action(&p, size.saturating_sub(after), "partial", false);
+                failed.push(p);
+                continue;
+            }
         }
 
         if ok {
@@ -1031,6 +1049,7 @@ pub fn delete(paths: Vec<String>, permanent: bool) -> CleanResult {
         requeued,
         refused,
         no_bin,
+        partial,
     }
 }
 

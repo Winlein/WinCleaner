@@ -59,7 +59,7 @@ export default function DiskMapView() {
     setLoading(true);
     setDrill([]);
     try {
-      const t = await api.diskTree(root, 60);
+      const t = await api.diskTree(root, 200);
       // Ignore a late answer for a drive the user already navigated away from.
       if (token === scanToken.current) setTree(t);
     } finally {
@@ -71,6 +71,32 @@ export default function DiskMapView() {
     if (activeDrive) scan(activeDrive);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDrive]);
+
+  /**
+   * Loads one folder's contents.
+   *
+   * The backend used to pre-scan two levels and stop, so drilling to the third
+   * showed an empty list even though the folder had items. Now every level is
+   * fetched when it is opened, which is also why the response is much smaller.
+   */
+  async function openDir(node: DiskNode) {
+    if (node.children.length > 0) {
+      setDrill((prev) => [...prev, { node, depth: prev.length + 1 }]);
+      return;
+    }
+    const token = ++scanToken.current;
+    setLoading(true);
+    try {
+      const sub = await api.diskTree(node.path, 200);
+      if (token !== scanToken.current) return;
+      const filled: DiskNode = sub ? { ...node, ...sub, name: node.name } : node;
+      setDrill((prev) => [...prev, { node: filled, depth: prev.length + 1 }]);
+    } catch {
+      setDrill((prev) => [...prev, { node, depth: prev.length + 1 }]);
+    } finally {
+      if (token === scanToken.current) setLoading(false);
+    }
+  }
 
   const current = drill.length > 0 ? drill[drill.length - 1].node : tree;
 
@@ -98,13 +124,28 @@ export default function DiskMapView() {
             {tt("Карта диска", "Disk map")}
             <InfoDot
               text={tt(
-                "Список дисков берётся у Windows, поэтому отображаются все локальные тома на любом компьютере. Показываются 60 самых крупных объектов на уровень.",
-                "The drive list comes from Windows, so every local volume shows up on any machine. The 60 largest items per level are shown."
+                "Список дисков берётся у Windows, поэтому отображаются все локальные тома на любом компьютере. Содержимое папки читается при открытии — до 200 самых крупных объектов на уровень, а в заголовке видно, сколько в ней всего.",
+                "The drive list comes from Windows, so every local volume shows up on any machine. A folder is read when you open it — the 200 largest items per level — and the header shows how many entries it holds in total."
               )}
             />
           </h2>
           <p className="text-[10.5px] text-mist-400">
             {current ? current.path : tt("Выберите диск", "Choose a drive")}
+            {current && current.child_total > 0 && (
+              <span className="ml-2 text-mist-500">
+                ·{" "}
+                {current.child_total > current.children.length
+                  ? tt(
+                      `${current.children.length} из ${current.child_total}`,
+                      `${current.children.length} of ${current.child_total}`
+                    )
+                  : tt(
+                      `${current.child_total}`,
+                      `${current.child_total}`
+                    )}{" "}
+                {tt("объектов", "entries")}
+              </span>
+            )}
           </p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -276,10 +317,7 @@ export default function DiskMapView() {
                   <button
                     onClick={() => {
                       if (n.is_dir) {
-                        setDrill((prev) => [
-                          ...prev,
-                          { node: n, depth: prev.length + 1 },
-                        ]);
+                        openDir(n);
                       } else {
                         api.openFolder(n.path);
                       }

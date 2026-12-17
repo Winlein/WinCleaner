@@ -307,6 +307,14 @@ export default function CacheView({
           )
         );
       }
+      if (res.partial > 0) {
+        parts.push(
+          t(
+            `${res.partial} удалено не полностью — часть файлов держат запущенные программы, они останутся в списке`,
+            `${res.partial} partly deleted — running programs hold some files, so they stay in the list`
+          )
+        );
+      }
       setResult(parts.join(" · "));
       await scan();
     } finally {

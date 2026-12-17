@@ -30,6 +30,7 @@ export interface CleanResult {
   requeued: number;
   refused: number;
   no_bin: number;
+  partial: number;
 }
 
 /** Result of checking the update manifest. */
@@ -177,6 +178,8 @@ export interface DiskNode {
   size: number;
   is_dir: boolean;
   children: DiskNode[];
+  /** Entries actually present, before the display limit was applied. */
+  child_total: number;
 }
 
 export interface Summary {

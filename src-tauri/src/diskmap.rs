@@ -45,6 +45,10 @@ pub struct DiskNode {
     pub size: u64,
     pub is_dir: bool,
     pub children: Vec<DiskNode>,
+    /// How many entries actually exist in this folder, before the display
+    /// limit. Lets the UI say "largest 60 of 116" instead of silently hiding
+    /// half the disk.
+    pub child_total: usize,
 }
 
 fn wide(s: &str) -> Vec<u16> {
@@ -127,14 +131,16 @@ pub fn drives() -> Vec<DriveInfo> {
     out
 }
 
-/// Builds a size tree two levels deep: root -> children -> grandchildren.
+/// Builds a size tree one level deep. Deeper levels are fetched on demand, so
+/// drilling into a folder always shows its real contents instead of the empty
+/// placeholder the old fixed-depth scan produced.
 pub fn tree(root: &str, max_children: usize) -> Option<DiskNode> {
     let root_path = Path::new(root);
     if !root_path.exists() {
         return None;
     }
     let root_name = root.to_string();
-    let children = scan_dir(root_path, 2, max_children);
+    let (children, child_total) = scan_dir(root_path, max_children);
     let total: u64 = children.iter().map(|c| c.size).sum();
     Some(DiskNode {
         name: root_name.clone(),
@@ -142,15 +148,19 @@ pub fn tree(root: &str, max_children: usize) -> Option<DiskNode> {
         size: total,
         is_dir: true,
         children,
+        child_total,
     })
 }
 
-fn scan_dir(dir: &Path, depth: u32, max_children: usize) -> Vec<DiskNode> {
+/// Lists one level of a folder. Returns the visible children plus the real
+/// number of entries, before the display limit.
+fn scan_dir(dir: &Path, max_children: usize) -> (Vec<DiskNode>, usize) {
     let rd = match std::fs::read_dir(dir) {
         Ok(r) => r,
-        Err(_) => return Vec::new(),
+        Err(_) => return (Vec::new(), 0),
     };
     let mut nodes: Vec<DiskNode> = Vec::new();
+    let mut seen = 0usize;
 
     for entry in rd.filter_map(|e| e.ok()) {
         let path = entry.path();
@@ -163,6 +173,7 @@ fn scan_dir(dir: &Path, depth: u32, max_children: usize) -> Vec<DiskNode> {
         if md.file_type().is_symlink() {
             continue;
         }
+        seen += 1;
         if md.is_file() {
             if md.len() > 1024 * 1024 {
                 nodes.push(DiskNode {
@@ -171,35 +182,36 @@ fn scan_dir(dir: &Path, depth: u32, max_children: usize) -> Vec<DiskNode> {
                     size: md.len(),
                     is_dir: false,
                     children: Vec::new(),
+                    child_total: 0,
                 });
             }
             continue;
         }
         let size = dir_size(&path);
-        let children = if depth > 1 {
-            scan_dir(&path, depth - 1, max_children)
-        } else {
-            Vec::new()
-        };
         nodes.push(DiskNode {
             name,
             path: path.to_string_lossy().to_string(),
             size,
             is_dir: true,
-            children,
+            children: Vec::new(),
+            child_total: 0,
         });
     }
 
     nodes.sort_by(|a, b| b.size.cmp(&a.size));
     nodes.truncate(max_children);
-    nodes
+    (nodes, seen)
 }
 
+/// Total bytes in a folder, walking to any depth.
+///
+/// The previous cap of 12 levels silently undercounted deep trees — a profile
+/// folder with `AppData\Local\Packages\...\LocalState\...` easily exceeds that,
+/// which is why the numbers did not match what Explorer shows.
 fn dir_size(dir: &Path) -> u64 {
     let mut total = 0u64;
     for entry in WalkDir::new(dir)
         .follow_links(false)
-        .max_depth(12)
         .into_iter()
         .filter_map(|e| e.ok())
     {

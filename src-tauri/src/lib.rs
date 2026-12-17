@@ -113,6 +113,7 @@ async fn delete_junk(paths: Vec<String>, permanent: bool) -> clean::CleanResult 
             requeued: 0,
             refused: 0,
             no_bin: 0,
+            partial: 0,
         })
 }
 
