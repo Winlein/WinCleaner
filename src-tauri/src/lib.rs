@@ -398,6 +398,19 @@ fn run_setup_step(id: String) -> Result<(), String> {
     setup::run(&id)
 }
 
+/// Whether installing from the catalogue can work on this machine at all.
+#[tauri::command]
+async fn catalog_env() -> catalog::CatalogEnv {
+    tauri::async_runtime::spawn_blocking(catalog::environment)
+        .await
+        .unwrap_or(catalog::CatalogEnv {
+            winget: false,
+            winget_path: String::new(),
+            app_installer: false,
+            msstore: false,
+        })
+}
+
 #[tauri::command]
 fn list_drives() -> Vec<diskmap::DriveInfo> {
     diskmap::drives()
@@ -533,6 +546,7 @@ pub fn run() {
             set_language,
             setup_steps,
             run_setup_step,
+            catalog_env,
             live_stats,
             path_sizes,
             list_drives,

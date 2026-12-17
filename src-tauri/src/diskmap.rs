@@ -58,6 +58,22 @@ fn wide(s: &str) -> Vec<u16> {
         .collect()
 }
 
+/// Turns a bare drive letter into a root path.
+///
+/// `Path::new("D:")` is *not* the root of D: — Windows reads it as "the current
+/// directory on drive D", which for a GUI app is wherever the process started.
+/// That made the disk map show its own installation folder and made
+/// `explorer.exe D:` open Documents instead of the drive.
+pub(crate) fn normalize_root(root: &str) -> String {
+    let r = root.trim();
+    let b = r.as_bytes();
+    if b.len() == 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
+        format!("{}\\", r)
+    } else {
+        r.to_string()
+    }
+}
+
 /// Every local volume, found through Win32 rather than a hard-coded list, so
 /// the drive picker works on any machine layout (one disk or eight).
 pub fn drives() -> Vec<DriveInfo> {
@@ -135,11 +151,13 @@ pub fn drives() -> Vec<DriveInfo> {
 /// drilling into a folder always shows its real contents instead of the empty
 /// placeholder the old fixed-depth scan produced.
 pub fn tree(root: &str, max_children: usize) -> Option<DiskNode> {
-    let root_path = Path::new(root);
+    // `D:` alone means "current directory on D:", not the drive root.
+    let root = normalize_root(root);
+    let root_path = Path::new(&root);
     if !root_path.exists() {
         return None;
     }
-    let root_name = root.to_string();
+    let root_name = root.clone();
     let (children, child_total) = scan_dir(root_path, max_children);
     let total: u64 = children.iter().map(|c| c.size).sum();
     Some(DiskNode {
@@ -225,5 +243,11 @@ fn dir_size(dir: &Path) -> u64 {
 }
 
 pub fn open_in_explorer(path: &str) {
-    let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
+    // `explorer.exe D:` opens the Documents folder, because a bare drive letter
+    // means "current directory on D:" — which resolution differs from Explorer's
+    // own idea of the current directory. A trailing backslash is unambiguous.
+    let target = normalize_root(path);
+    let _ = std::process::Command::new("explorer.exe")
+        .arg(target)
+        .spawn();
 }

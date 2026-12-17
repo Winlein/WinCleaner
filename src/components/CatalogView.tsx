@@ -16,7 +16,7 @@ import {
   ShieldAlert,
   Play,
 } from "lucide-react";
-import { api, type CatalogApp, type GpuInfo, type GuideStep } from "../lib/api";
+import { api, type CatalogApp, type CatalogEnv, type GpuInfo, type GuideStep } from "../lib/api";
 import { cn } from "../lib/cn";
 import { Tip, InfoDot } from "./Tip";
 import { useT, useLang } from "../lib/i18n";
@@ -57,6 +57,7 @@ export default function CatalogView() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [icons, setIcons] = useState<Record<string, string>>({});
+  const [env, setEnv] = useState<CatalogEnv | null>(null);
   const polls = useRef(0);
 
   async function loadGpus() {
@@ -92,6 +93,11 @@ export default function CatalogView() {
       .setupSteps()
       .then(setGuide)
       .catch(() => setGuide([]));
+    // whether installs can work at all on this machine
+    api
+      .catalogEnv()
+      .then(setEnv)
+      .catch(() => setEnv(null));
     // icons are extracted from the installed programs, so they arrive later
     api
       .catalogIcons()
@@ -248,6 +254,35 @@ export default function CatalogView() {
         <div className="mb-2 flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/[0.07] px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-500">
           <AlertCircle size={12} className="mt-[1px] shrink-0" />
           <span>{probeError}</span>
+        </div>
+      )}
+
+      {env && !env.winget && (
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-amber-500/20 bg-amber-500/[0.07] px-2.5 py-2 text-[10.5px] leading-snug text-amber-500">
+          <ShieldAlert size={12} className="mt-[1px] shrink-0" />
+          <span>
+            {env.app_installer
+              ? tt(
+                  "«Установщик приложений» есть, но winget не запускается — установка из каталога не сработает. Откройте «Параметры → Приложения → Дополнительные компоненты», найдите App Installer и выберите «Дополнительно → Восстановить». Ссылки на программы выше работают и без него.",
+                  "App Installer is present but winget will not start, so catalogue installs cannot work. Open Settings → Apps → Advanced app settings, find App Installer and choose Advanced → Repair. The links above still work without it."
+                )
+              : tt(
+                  "В этой системе нет «Установщика приложений» (App Installer), поэтому установка из каталога недоступна. Скачайте программы по ссылкам выше — они ведут на официальные сайты производителей и не требуют Store.",
+                  "This system has no App Installer, so catalogue installs are unavailable. Use the links above instead — they open the vendors' own sites and need no Store."
+                )}
+          </span>
+        </div>
+      )}
+
+      {env && env.winget && !env.msstore && (
+        <div className="mb-2 flex items-start gap-2 rounded-lg border border-white/[0.08] bg-ink-850/60 px-2.5 py-2 text-[10.5px] leading-snug text-mist-400">
+          <AlertCircle size={12} className="mt-[1px] shrink-0" />
+          <span>
+            {tt(
+              "Microsoft Store недоступен в этой системе — часть программ ставится только через него и не установится. Для таких случаев в подсказке к программе указана ссылка на сайт разработчика.",
+              "Microsoft Store is unavailable on this system, so apps distributed only through it will not install. For those, the note next to the app points to the vendor's site."
+            )}
+          </span>
         </div>
       )}
 

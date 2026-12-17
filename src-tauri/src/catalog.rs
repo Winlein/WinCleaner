@@ -284,13 +284,12 @@ const APPS: &[(&str, &str, &str, &str)] = &[
     // ---------- Общение ----------
     ("Discord.Discord", "Discord", "Общение", "Голосовой чат для игр"),
     ("Telegram.TelegramDesktop", "Telegram Desktop", "Общение", "Мессенджер"),
-    ("WhatsApp.WhatsApp", "WhatsApp", "Общение", "Мессенджер для ПК"),
     ("Zoom.Zoom", "Zoom", "Общение", "Видеоконференции"),
     // ---------- Медиа ----------
     ("VideoLAN.VLC", "VLC media player", "Медиа", "Открывает любое видео"),
     ("Spotify.Spotify", "Spotify", "Медиа", "Музыка"),
     ("AIMP.AIMP", "AIMP", "Медиа", "Лёгкий аудиоплеер"),
-    ("OBSStudio.OBSStudio", "OBS Studio", "Медиа", "Запись и стримы"),
+    ("OBSProject.OBSStudio", "OBS Studio", "Медиа", "Запись и стримы"),
     ("HandBrake.HandBrake", "HandBrake", "Медиа", "Конвертер видео"),
     // ---------- Утилиты ----------
     ("7zip.7zip", "7-Zip", "Утилиты", "Архиватор, открывает всё"),
@@ -324,7 +323,7 @@ const APPS: &[(&str, &str, &str, &str)] = &[
     ),
     ("GOG.Galaxy", "GOG Galaxy", "Игры", "DRM-free игры"),
     ("Ubisoft.Connect", "Ubisoft Connect", "Игры", "Лаунчер Ubisoft"),
-    ("EA.EADesktop", "EA app", "Игры", "Лаунчер EA"),
+    ("ElectronicArts.EADesktop", "EA app", "Игры", "Лаунчер EA"),
     ("Blizzard.BattleNet", "Battle.net", "Игры", "Blizzard"),
     // ---------- Разработка ----------
     (
@@ -340,7 +339,7 @@ const APPS: &[(&str, &str, &str, &str)] = &[
     ("JetBrains.Toolbox", "JetBrains Toolbox", "Разработка", "IDE от JetBrains"),
     // ---------- Графика ----------
     ("GIMP.GIMP", "GIMP", "Графика", "Бесплатный фоторедактор"),
-    ("Krita.Krita", "Krita", "Графика", "Рисование"),
+    ("KDE.Krita", "Krita", "Графика", "Рисование"),
     ("BlenderFoundation.Blender", "Blender", "Графика", "3D-моделирование"),
     ("Inkscape.Inkscape", "Inkscape", "Графика", "Векторная графика"),
     // ---------- Библиотеки ----------
@@ -487,10 +486,126 @@ pub fn installed_icons() -> Vec<(String, String)> {
     out
 }
 
+/// What the install machinery can actually do on this machine.
+///
+/// winget is not a Windows component you can count on: some images ship without
+/// the App Installer package at all, and a stripped-down system has no Store, so
+/// the `msstore` source is unusable. Both conditions produce "nothing installs"
+/// and the user cannot tell them apart, so the UI needs to name the situation.
+#[derive(Serialize, Clone)]
+pub struct CatalogEnv {
+    pub winget: bool,
+    pub winget_path: String,
+    /// The App Installer package is present (winget comes from it).
+    pub app_installer: bool,
+    /// The `msstore` source is registered and reachable enough to list.
+    pub msstore: bool,
+}
+
+/// True when the package that provides winget exists, even if the alias is gone.
+fn app_installer_present() -> bool {
+    let Ok(rd) = std::fs::read_dir(r"C:\Program Files\WindowsApps") else {
+        return false;
+    };
+    rd.filter_map(|e| e.ok()).any(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("Microsoft.DesktopAppInstaller_")
+    })
+}
+
+pub fn environment() -> CatalogEnv {
+    let exe = winget_exe();
+    let msstore = match exe.as_ref() {
+        Some(p) => Command::new(p)
+            .args(["source", "list"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map(|o| {
+                o.status.success()
+                    && String::from_utf8_lossy(&o.stdout)
+                        .to_lowercase()
+                        .contains("msstore")
+            })
+            .unwrap_or(false),
+        None => false,
+    };
+    CatalogEnv {
+        winget: exe.is_some(),
+        winget_path: exe
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        app_installer: app_installer_present(),
+        msstore,
+    }
+}
+
+/// Turns winget's output into something a person can act on.///
+/// Raw winget messages are one line of machine-speak, often in a language that
+/// does not match the UI. Each known failure has a specific cure, so they are
+/// separated instead of being shown as "unknown error".
+fn explain_failure(text: &str, id: &str) -> String {
+    let lower = text.to_lowercase();
+
+    if lower.contains("0x8a150014")
+        || lower.contains("no package found")
+        || lower.contains("не найдено")
+        || lower.contains("не удалось найти")
+    {
+        return format!(
+            "Программа «{}» не найдена в источнике winget. \
+             Она могла сменить идентификатор. Обновите список вручную командой \
+             `winget source update` или скачайте программу с сайта производителя.",
+            id
+        );
+    }
+
+    if lower.contains("0x8a15000f") || lower.contains("0x8a150042") {
+        return "Нет связи с источником winget. Проверьте интернет или блокировку \
+                доменов cdn.winget.microsoft.com, затем повторите."
+            .to_string();
+    }
+
+    if lower.contains("msstore") && lower.contains("failed") {
+        return "Пакет доступен только через Microsoft Store, а Store в этой \
+                системе удалён или отключён. Поставьте программу с сайта \
+                производителя."
+            .to_string();
+    }
+
+    if lower.contains("0x80073d02") || lower.contains("0x80073cf9") {
+        return "Установка прервана системой: возможно, не хватает места или \
+                занят файл. Освободите место на диске C: и повторите."
+            .to_string();
+    }
+
+    let last = text
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("неизвестная ошибка")
+        .trim()
+        .to_string();
+    format!("winget сообщил: {}", last)
+}
+
 /// Installs one package. Gives up after 20 minutes instead of blocking the
 /// window forever when winget cannot reach its source.
 pub fn install(id: &str) -> Result<(), String> {
-    let exe = winget_exe().ok_or("winget не найден в системе")?;
+    let exe = winget_exe().ok_or_else(|| {
+        if app_installer_present() {
+            "winget есть в системе, но не запускается. Откройте «Параметры → \
+             Приложения → Дополнительные компоненты» и восстановите \
+             «Установщик приложений» (App Installer), затем повторите."
+                .to_string()
+        } else {
+            "В этой системе нет «Установщика приложений» (App Installer) — без \
+             него установка из каталога невозможна. Поставьте App Installer из \
+             Microsoft Store, а если Store удалён — скачайте программу с сайта \
+             производителя."
+                .to_string()
+        }
+    })?;
     let mut child = Command::new(exe)
         .args([
             "install",
@@ -537,12 +652,5 @@ pub fn install(id: &str) -> Result<(), String> {
     if lower.contains("already installed") || lower.contains("уже установлен") {
         return Ok(());
     }
-    let last = text
-        .lines()
-        .rev()
-        .find(|l| !l.trim().is_empty())
-        .unwrap_or("неизвестная ошибка")
-        .trim()
-        .to_string();
-    Err(last)
+    Err(explain_failure(&text, id))
 }

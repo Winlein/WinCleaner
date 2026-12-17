@@ -33,6 +33,14 @@ export interface CleanResult {
   partial: number;
 }
 
+/** What the install machinery can do on this machine. */
+export interface CatalogEnv {
+  winget: boolean;
+  winget_path: string;
+  app_installer: boolean;
+  msstore: boolean;
+}
+
 /** Result of checking the update manifest. */
 export interface UpdateInfo {
   current: string;
@@ -239,6 +247,7 @@ export const api = {
   pathSizes: (paths: string[]) => invoke<number[]>("path_sizes", { paths }),
   setupSteps: () => invoke<GuideStep[]>("setup_steps"),
   runSetupStep: (id: string) => invoke<void>("run_setup_step", { id }),
+  catalogEnv: () => invoke<CatalogEnv>("catalog_env"),
   drives: () => invoke<DriveInfo[]>("list_drives"),
   diskTree: (root: string, maxChildren = 40) =>
     invoke<DiskNode | null>("scan_disk_tree", { root, maxChildren }),

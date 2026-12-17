@@ -1,6 +1,6 @@
 [package]
 name = "lolcleaner"
-version = "0.4.1"
+version = "0.4.3"
 description = "Sweep - system cleaner"
 authors = ["you"]
 edition = "2021"
